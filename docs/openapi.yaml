@@ -1,0 +1,562 @@
+openapi: 3.0.3
+info:
+  title: SIGLab-UFS API
+  version: 1.0.0
+  description: |
+    Contrato formal da API REST do **SIGLab-UFS** (Sistema Integrado de Gestão de Laboratórios da UFS).
+    Projetada para desenvolvimento paralelo entre Backend (Partes 2 e 3) e Frontend (Partes 4 e 5)
+    sobre o banco PostgreSQL no Supabase (Parte 1).
+servers:
+  - url: http://localhost:3001/api
+    description: Desenvolvimento Local
+  - url: https://siglab-ufs-api.vercel.app/api
+    description: Produção (Vercel)
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    PerfilUsuario:
+      type: string
+      enum: [professor, tecnico, monitor]
+    TipoLaboratorio:
+      type: string
+      enum: [informatica, hardware]
+    StatusReserva:
+      type: string
+      enum: [pendente, confirmada, cancelada]
+    TipoEventoLog:
+      type: string
+      enum: [criacao, mudanca_status, reagendamento, cancelamento]
+
+    ApiError:
+      type: object
+      required: [error, code]
+      properties:
+        error:
+          type: string
+          example: "Conflito de horário: já existe uma reserva ativa para este laboratório no período informado."
+        code:
+          type: string
+          enum:
+            - RESERVATION_CONFLICT
+            - DUPLICATE_RESOURCE
+            - CHECK_VIOLATION
+            - FOREIGN_KEY_VIOLATION
+            - BUSINESS_RULE_VIOLATION
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - VALIDATION_ERROR
+            - INTERNAL_ERROR
+        pgCode:
+          type: string
+          nullable: true
+          example: "23P01"
+        constraint:
+          type: string
+          nullable: true
+          example: "excl_conflito_horario"
+        detail:
+          type: string
+          nullable: true
+
+    Laboratorio:
+      type: object
+      required: [id, nome, capacidade, tipo, ativo, criado_em, atualizado_em]
+      properties:
+        id: { type: integer, example: 1 }
+        nome: { type: string, example: "D1" }
+        capacidade: { type: integer, minimum: 1, example: 30 }
+        tipo: { $ref: "#/components/schemas/TipoLaboratorio" }
+        ativo: { type: boolean, example: true }
+        criado_em: { type: string, format: date-time }
+        atualizado_em: { type: string, format: date-time }
+
+    Usuario:
+      type: object
+      required: [id, nome, matricula, email, perfil, ativo, criado_em]
+      properties:
+        id: { type: integer, example: 1 }
+        nome: { type: string, example: "Carlos Henrique (Técnico)" }
+        matricula: { type: string, example: "TEC2024001" }
+        email: { type: string, format: email, example: "tecnico@siglab.ufs.br" }
+        perfil: { $ref: "#/components/schemas/PerfilUsuario" }
+        ativo: { type: boolean, example: true }
+        criado_em: { type: string, format: date-time }
+
+    ReservaItem:
+      type: object
+      required:
+        - id
+        - laboratorio_id
+        - laboratorio_nome
+        - laboratorio_tipo
+        - usuario_id
+        - usuario_nome
+        - usuario_perfil
+        - inicio
+        - fim
+        - duracao_minutos
+        - finalidade
+        - status
+        - criado_em
+        - atualizado_em
+      properties:
+        id: { type: integer, example: 42 }
+        laboratorio_id: { type: integer, example: 1 }
+        laboratorio_nome: { type: string, example: "D1" }
+        laboratorio_tipo: { $ref: "#/components/schemas/TipoLaboratorio" }
+        usuario_id: { type: integer, example: 2 }
+        usuario_nome: { type: string, example: "Profa. Ana Beatriz" }
+        usuario_perfil: { $ref: "#/components/schemas/PerfilUsuario" }
+        grupo_recorrencia_id: { type: string, format: uuid, nullable: true }
+        inicio: { type: string, format: date-time }
+        fim: { type: string, format: date-time }
+        duracao_minutos: { type: integer, minimum: 45, maximum: 180, example: 100 }
+        finalidade: { type: string, example: "Aula prática de Banco de Dados II" }
+        status: { $ref: "#/components/schemas/StatusReserva" }
+        motivo_cancelamento: { type: string, nullable: true }
+        criado_em: { type: string, format: date-time }
+        atualizado_em: { type: string, format: date-time }
+
+    LogReservaItem:
+      type: object
+      required: [id, reserva_id, acao, status_novo, alterado_em]
+      properties:
+        id: { type: integer }
+        reserva_id: { type: integer }
+        laboratorio_nome: { type: string, nullable: true }
+        acao: { $ref: "#/components/schemas/TipoEventoLog" }
+        status_anterior: { $ref: "#/components/schemas/StatusReserva", nullable: true }
+        status_novo: { $ref: "#/components/schemas/StatusReserva" }
+        laboratorio_anterior_id: { type: integer, nullable: true }
+        laboratorio_novo_id: { type: integer, nullable: true }
+        periodo_anterior_inicio: { type: string, format: date-time, nullable: true }
+        periodo_anterior_fim: { type: string, format: date-time, nullable: true }
+        periodo_novo_inicio: { type: string, format: date-time, nullable: true }
+        periodo_novo_fim: { type: string, format: date-time, nullable: true }
+        alterado_por_nome: { type: string, nullable: true }
+        motivo: { type: string, nullable: true }
+        alterado_em: { type: string, format: date-time }
+
+paths:
+  /health:
+    get:
+      summary: Healthcheck da API e conexão PostgreSQL
+      tags: [Core]
+      responses:
+        "200":
+          description: API e PostgreSQL operacionais
+
+  /auth/login:
+    post:
+      summary: Login via Supabase Auth (e-mail e senha)
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Sessão autenticada com tokens e perfil
+        "401":
+          description: Credenciais inválidas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+
+  /auth/me:
+    get:
+      summary: Retorna o usuário autenticado
+      tags: [Auth]
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Perfil atual
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Usuario" }
+
+  /auth/logout:
+    post:
+      summary: Encerra a sessão atual
+      tags: [Auth]
+      security: [{ BearerAuth: [] }]
+      responses:
+        "204":
+          description: Logout concluído
+
+  /auth/demo-accounts:
+    get:
+      summary: Lista as 3 contas de demonstração para preenchimento rápido
+      tags: [Auth]
+      responses:
+        "200":
+          description: Contas demo (tecnico, professor, monitor)
+
+  /laboratorios:
+    get:
+      summary: Lista laboratórios
+      tags: [Laboratórios]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: ativo
+          in: query
+          schema: { type: boolean }
+        - name: tipo
+          in: query
+          schema: { $ref: "#/components/schemas/TipoLaboratorio" }
+      responses:
+        "200":
+          description: Lista de laboratórios
+    post:
+      summary: Cadastra novo laboratório (apenas técnico)
+      tags: [Laboratórios]
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nome, capacidade, tipo]
+              properties:
+                nome: { type: string }
+                capacidade: { type: integer, minimum: 1 }
+                tipo: { $ref: "#/components/schemas/TipoLaboratorio" }
+                ativo: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Laboratório criado
+        "409":
+          description: Nome duplicado (23505)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+
+  /laboratorios/{id}:
+    get:
+      summary: Obtém detalhes de um laboratório
+      tags: [Laboratórios]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Laboratório encontrado
+    patch:
+      summary: Atualiza laboratório ou status ativo/manutenção (apenas técnico)
+      tags: [Laboratórios]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Laboratório atualizado
+
+  /usuarios:
+    get:
+      summary: Lista usuários com filtros
+      tags: [Usuários]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: perfil
+          in: query
+          schema: { $ref: "#/components/schemas/PerfilUsuario" }
+        - name: ativo
+          in: query
+          schema: { type: boolean }
+        - name: busca
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Lista de usuários
+    post:
+      summary: Cria usuário no Supabase Auth e tabela usuarios (apenas técnico)
+      tags: [Usuários]
+      security: [{ BearerAuth: [] }]
+      responses:
+        "201":
+          description: Usuário criado
+        "409":
+          description: Matrícula ou e-mail duplicado (23505)
+
+  /usuarios/{id}:
+    patch:
+      summary: Atualiza usuário (apenas técnico)
+      tags: [Usuários]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Usuário atualizado
+
+  /reservas:
+    get:
+      summary: Lista reservas a partir da view vw_agenda_reservas
+      tags: [Reservas]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: laboratorio_id
+          in: query
+          schema: { type: integer }
+        - name: usuario_id
+          in: query
+          schema: { type: integer }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/StatusReserva" }
+        - name: de
+          in: query
+          schema: { type: string, format: date-time }
+        - name: ate
+          in: query
+          schema: { type: string, format: date-time }
+        - name: incluir_canceladas
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Lista de reservas
+    post:
+      summary: Cria reserva pontual (validada por EXCLUDE e CHECKs do Postgres)
+      tags: [Reservas]
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [laboratorio_id, inicio, fim, finalidade]
+              properties:
+                laboratorio_id: { type: integer }
+                inicio: { type: string, format: date-time }
+                fim: { type: string, format: date-time }
+                finalidade: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: Reserva criada
+        "400":
+          description: Violação de CHECK (23514)
+        "409":
+          description: Conflito de horário (23P01)
+        "422":
+          description: Regra de negócio (P0001 - lab inativo ou passado)
+
+  /reservas/disponibilidade:
+    get:
+      summary: Verifica disponibilidade dos laboratórios usando operador && em tstzrange
+      tags: [Reservas]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: inicio
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: fim
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Status de disponibilidade de cada laboratório
+
+  /reservas/recorrentes:
+    post:
+      summary: Cria série semanal de 2 a 16 semanas via fn_criar_reserva_recorrente (transação atômica)
+      tags: [Reservas]
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [laboratorio_id, inicio, fim, finalidade, semanas]
+              properties:
+                laboratorio_id: { type: integer }
+                inicio: { type: string, format: date-time }
+                fim: { type: string, format: date-time }
+                finalidade: { type: string, maxLength: 200 }
+                semanas: { type: integer, minimum: 2, maximum: 16 }
+      responses:
+        "201":
+          description: Série criada atomicamente
+        "409":
+          description: Conflito em alguma semana (23P01 - rollback total)
+
+  /reservas/{id}:
+    get:
+      summary: Detalhes de uma reserva
+      tags: [Reservas]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Reserva encontrada
+
+  /reservas/{id}/aprovar:
+    patch:
+      summary: Aprova reserva pendente de monitor (tecnico ou professor)
+      tags: [Reservas]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Reserva confirmada
+
+  /reservas/{id}/reagendar:
+    patch:
+      summary: Reagenda reserva futura (dono ou técnico)
+      tags: [Reservas]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Reserva reagendada
+        "409":
+          description: Novo horário em conflito (23P01)
+
+  /reservas/{id}/cancelar:
+    patch:
+      summary: Cancela reserva futura (motivo obrigatório; suporta cancelar_serie)
+      tags: [Reservas]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [motivo]
+              properties:
+                motivo: { type: string, minLength: 3 }
+                cancelar_serie: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Reserva(s) cancelada(s)
+
+  /reservas/{id}/auditoria:
+    get:
+      summary: Linha do tempo de auditoria de uma reserva específica
+      tags: [Auditoria]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Lista de eventos de log_reservas
+
+  /auditoria:
+    get:
+      summary: Log global de auditoria (log_reservas) com filtros e paginação
+      tags: [Auditoria]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: reserva_id
+          in: query
+          schema: { type: integer }
+        - name: laboratorio_id
+          in: query
+          schema: { type: integer }
+        - name: acao
+          in: query
+          schema: { $ref: "#/components/schemas/TipoEventoLog" }
+        - name: de
+          in: query
+          schema: { type: string, format: date-time }
+        - name: ate
+          in: query
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses:
+        "200":
+          description: Registros de auditoria
+
+  /analytics/resumo:
+    get:
+      summary: Indicadores consolidados das views analíticas do PostgreSQL
+      tags: [Analytics]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: dias
+          in: query
+          schema: { type: integer, default: 30 }
+      responses:
+        "200":
+          description: KPIs, ocupação por lab, heatmap de horários de pico e ranking
+
+  /postgres-xray/metadata:
+    get:
+      summary: SQL real de constraints, triggers, funções e views no PostgreSQL
+      tags: [Raio-X PostgreSQL]
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Metadados SQL para exibição didática
+
+  /postgres-xray/simular-conflito:
+    post:
+      summary: Dispara tentativa real de conflito para demonstrar SQLSTATE 23P01
+      tags: [Raio-X PostgreSQL]
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Comprovação do bloqueio pela constraint EXCLUDE
+
+  /postgres-xray/simular-imutabilidade-log:
+    post:
+      summary: Tenta modificar/excluir log_reservas para demonstrar bloqueio append-only (P0001)
+      tags: [Raio-X PostgreSQL]
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Comprovação da imutabilidade do log pelo trigger
