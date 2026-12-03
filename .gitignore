@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Environment variables (NUNCA commitar credenciais reais)
+.env
+.env.local
+.env.*.local
+
+# Vercel & Supabase local state
+.vercel
+supabase/.temp/
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
