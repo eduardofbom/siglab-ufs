@@ -2,7 +2,7 @@
 
 **Stack:** Node.js 20+ · TypeScript · Express · `pg` (SQL explícito) · `@supabase/supabase-js` (Auth/JWT)  
 **Deploy:** Projeto separado na Vercel com **Root Directory = `backend`**  
-**Contrato Obrigatório:** [CONTRATO_API.md](file:///home/eduardo/Documentos/GitHub/siglab-ufs/docs/CONTRATO_API.md) e [openapi.yaml](file:///home/eduardo/Documentos/GitHub/siglab-ufs/docs/openapi.yaml)
+**Contrato Obrigatório:** [CONTRATO_API.md](../docs/CONTRATO_API.md) e [openapi.yaml](../docs/openapi.yaml)
 
 ---
 
