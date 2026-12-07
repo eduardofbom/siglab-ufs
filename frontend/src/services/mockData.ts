@@ -1,14 +1,13 @@
 import type {
   AnalyticsResumo,
   DemoAccount,
+  DisponibilidadeResponse,
   Laboratorio,
   LogReservaItem,
   ReservaItem,
   Usuario,
+  XrayMetadataItem,
 } from "../types/api";
-
-// Dados mock fiéis ao docs/CONTRATO_API.md para permitir que Partes 4 e 5
-// desenvolvam em paralelo ao Backend (Partes 2 e 3) quando VITE_USE_MOCKS=true.
 
 export const mockDemoAccounts: DemoAccount[] = [
   {
@@ -83,6 +82,17 @@ export const mockReservas: ReservaItem[] = [
   },
 ];
 
+export const mockDisponibilidade: DisponibilidadeResponse = {
+  inicio: "2026-12-07T08:00:00-03:00",
+  fim: "2026-12-07T10:00:00-03:00",
+  laboratorios: [
+    { id: 1, nome: "D1", tipo: "informatica", capacidade: 30, ativo: true, disponivel: false, motivo: "Conflito com reserva #1 (08:00–10:00)" },
+    { id: 2, nome: "D2", tipo: "informatica", capacidade: 30, ativo: true, disponivel: true, motivo: null },
+    { id: 3, nome: "D3", tipo: "informatica", capacidade: 30, ativo: true, disponivel: true, motivo: null },
+    { id: 4, nome: "Hardware", tipo: "hardware", capacidade: 20, ativo: true, disponivel: true, motivo: null },
+  ],
+};
+
 export const mockAuditoria: LogReservaItem[] = [
   {
     id: 1,
@@ -104,6 +114,7 @@ export const mockAuditoria: LogReservaItem[] = [
 ];
 
 export const mockAnalyticsResumo: AnalyticsResumo = {
+  janela_dias: 30,
   kpis: {
     taxa_ocupacao_media_pct: 28.4,
     total_reservas_ativas: 44,
@@ -133,3 +144,13 @@ export const mockAnalyticsResumo: AnalyticsResumo = {
     { ranking: 2, usuario_id: 3, usuario_nome: "Lucas Oliveira Costa", perfil: "monitor", total_reservas: 6, horas_alocadas: 12.0, taxa_cancelamento_pct: 0 },
   ],
 };
+
+export const mockXrayMetadata: XrayMetadataItem[] = [
+  {
+    categoria: "constraint",
+    nome: "excl_conflito_horario",
+    tabela: "reservas",
+    descricao: "Bloqueio nativo anti-conflito usando btree_gist + TSTZRANGE [).",
+    sql: "ALTER TABLE public.reservas ADD CONSTRAINT excl_conflito_horario EXCLUDE USING gist (laboratorio_id WITH =, periodo WITH &&) WHERE ((status <> 'cancelada'::status_reserva));",
+  },
+];

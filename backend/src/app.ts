@@ -1,33 +1,35 @@
 import cors from "cors";
 import express from "express";
+import { createCorsOptions } from "./config/cors";
+import { errorMiddleware, notFoundMiddleware } from "./middlewares/error.middleware";
+import { analyticsRoutes } from "./routes/analytics.routes";
+import { auditoriaRoutes } from "./routes/auditoria.routes";
+import { authRoutes } from "./routes/auth.routes";
+import { healthRoutes } from "./routes/health.routes";
+import { laboratoriosRoutes } from "./routes/laboratorios.routes";
+import { postgresXrayRoutes } from "./routes/postgres-xray.routes";
+import { reservasRoutes } from "./routes/reservas.routes";
+import { usuariosRoutes } from "./routes/usuarios.routes";
 
 export const app = express();
 
-// TODO (Parte 2): Substituir por configuração dinâmica em src/config/cors.ts
-// lendo CORS_ORIGIN + previews *.vercel.app
-app.use(cors());
-app.use(express.json());
+app.disable("x-powered-by");
+app.use(cors(createCorsOptions()));
+app.use(express.json({ limit: "1mb" }));
 
-// Endpoint mínimo do esqueleto inicial.
-// TODO (Parte 2): Mover para src/routes/health.routes.ts validando SELECT version() no PostgreSQL.
-app.get("/api/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    database: "pending_part_2_connection",
-    timestamp: new Date().toISOString(),
-  });
-});
+// Rotas Parte 2 (Core, Auth, Laboratórios e Usuários)
+app.use("/api/health", healthRoutes);
+app.use("/api/auth", authRoutes);
+app.use("/api/laboratorios", laboratoriosRoutes);
+app.use("/api/usuarios", usuariosRoutes);
 
-// TODO (Parte 2): Montar rotas core:
-//   app.use("/api/auth", authRoutes);
-//   app.use("/api/laboratorios", laboratoriosRoutes);
-//   app.use("/api/usuarios", usuariosRoutes);
+// Rotas Parte 3 (Reservas, Auditoria, Analytics e Raio-X PostgreSQL)
+app.use("/api/reservas", reservasRoutes);
+app.use("/api/auditoria", auditoriaRoutes);
+app.use("/api/analytics", analyticsRoutes);
+app.use("/api/postgres-xray", postgresXrayRoutes);
 
-// TODO (Parte 3): Montar rotas de negócio/analytics:
-//   app.use("/api/reservas", reservasRoutes);
-//   app.use("/api/auditoria", auditoriaRoutes);
-//   app.use("/api/analytics", analyticsRoutes);
-//   app.use("/api/postgres-xray", postgresXrayRoutes);
+app.use(notFoundMiddleware);
+app.use(errorMiddleware);
 
-// TODO (Parte 2): Registrar errorMiddleware global traduzindo SQLSTATE (23P01, 23505, 23514, P0001)
 export default app;

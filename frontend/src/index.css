@@ -1,1 +1,85 @@
 @import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-ufs-navy: #0b2545;
+  --color-ufs-blue: #0f3d73;
+  --color-ufs-blue-bright: #1d4ed8;
+  --color-ufs-cyan: #0891b2;
+}
+
+:root {
+  color-scheme: light dark;
+  accent-color: #0f3d73;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  accent-color: #38bdf8;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native modal dialog best practices (scroll containment & backdrop) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgb(11 37 69 / 0.55);
+  backdrop-filter: blur(3px);
+}
+
+dialog:not([open]) {
+  display: none;
+}
+
+/* Console SQL & Raio-X: sempre em dark mode independente do tema da página */
+.sql-console {
+  color-scheme: only dark;
+  background-color: #0b1220;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+}
+
+/* Visually hidden helper for accessibility */
+.sr-only-focusable:not(:focus):not(:focus-within) {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}

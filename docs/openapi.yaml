@@ -1,11 +1,10 @@
 openapi: 3.0.3
 info:
   title: SIGLab-UFS API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Contrato formal da API REST do **SIGLab-UFS** (Sistema Integrado de Gestão de Laboratórios da UFS).
-    Projetada para desenvolvimento paralelo entre Backend (Partes 2 e 3) e Frontend (Partes 4 e 5)
-    sobre o banco PostgreSQL no Supabase (Parte 1).
+    Atualizado na Sprint 2026-W49 com paginação padronizada, `/auth/refresh` e 3 simuladores ao vivo no Raio-X PostgreSQL.
 servers:
   - url: http://localhost:3001/api
     description: Desenvolvimento Local
@@ -64,6 +63,15 @@ components:
         detail:
           type: string
           nullable: true
+
+    PaginationMeta:
+      type: object
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page: { type: integer, minimum: 1, example: 1 }
+        pageSize: { type: integer, minimum: 1, example: 20 }
+        totalItems: { type: integer, minimum: 0, example: 42 }
+        totalPages: { type: integer, minimum: 0, example: 3 }
 
     Laboratorio:
       type: object
@@ -176,6 +184,25 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ApiError" }
 
+  /auth/refresh:
+    post:
+      summary: Renova accessToken e refreshToken via Supabase Auth
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        "200":
+          description: Nova sessão autenticada com tokens renovados
+        "401":
+          description: Refresh token inválido ou expirado
+
   /auth/me:
     get:
       summary: Retorna o usuário autenticado
@@ -217,9 +244,25 @@ paths:
         - name: tipo
           in: query
           schema: { $ref: "#/components/schemas/TipoLaboratorio" }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
       responses:
         "200":
-          description: Lista de laboratórios
+          description: Lista paginada de laboratórios
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Laboratorio" }
+                  pagination: { $ref: "#/components/schemas/PaginationMeta" }
     post:
       summary: Cadastra novo laboratório (apenas técnico)
       tags: [Laboratórios]
@@ -273,7 +316,7 @@ paths:
 
   /usuarios:
     get:
-      summary: Lista usuários com filtros
+      summary: Lista usuários com filtros e paginação (técnico e professor)
       tags: [Usuários]
       security: [{ BearerAuth: [] }]
       parameters:
@@ -286,9 +329,27 @@ paths:
         - name: busca
           in: query
           schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
       responses:
         "200":
-          description: Lista de usuários
+          description: Lista paginada de usuários
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Usuario" }
+                  pagination: { $ref: "#/components/schemas/PaginationMeta" }
+        "403":
+          description: Acesso negado (monitor não autorizado)
     post:
       summary: Cria usuário no Supabase Auth e tabela usuarios (apenas técnico)
       tags: [Usuários]
@@ -337,11 +398,33 @@ paths:
         - name: incluir_canceladas
           in: query
           schema: { type: boolean, default: true }
+        - name: grupo_recorrencia_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: busca
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 20 }
       responses:
         "200":
-          description: Lista de reservas
+          description: Lista paginada de reservas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ReservaItem" }
+                  pagination: { $ref: "#/components/schemas/PaginationMeta" }
     post:
-      summary: Cria reserva pontual (validada por EXCLUDE e CHECKs do Postgres)
+      summary: Cria reserva pontual (validada por Zod, EXCLUDE e CHECKs do Postgres)
       tags: [Reservas]
       security: [{ BearerAuth: [] }]
       requestBody:
@@ -353,6 +436,7 @@ paths:
               required: [laboratorio_id, inicio, fim, finalidade]
               properties:
                 laboratorio_id: { type: integer }
+                usuario_id: { type: integer, description: "Opcional; aceito apenas para perfil tecnico" }
                 inicio: { type: string, format: date-time }
                 fim: { type: string, format: date-time }
                 finalidade: { type: string, maxLength: 200 }
@@ -398,6 +482,7 @@ paths:
               required: [laboratorio_id, inicio, fim, finalidade, semanas]
               properties:
                 laboratorio_id: { type: integer }
+                usuario_id: { type: integer, description: "Opcional; aceito apenas para perfil tecnico" }
                 inicio: { type: string, format: date-time }
                 fim: { type: string, format: date-time }
                 finalidade: { type: string, maxLength: 200 }
@@ -492,7 +577,7 @@ paths:
 
   /auditoria:
     get:
-      summary: Log global de auditoria (log_reservas) com filtros e paginação
+      summary: Log global de auditoria (log_reservas) com filtros e paginação padronizada
       tags: [Auditoria]
       security: [{ BearerAuth: [] }]
       parameters:
@@ -500,6 +585,9 @@ paths:
           in: query
           schema: { type: integer }
         - name: laboratorio_id
+          in: query
+          schema: { type: integer }
+        - name: alterado_por
           in: query
           schema: { type: integer }
         - name: acao
@@ -511,15 +599,25 @@ paths:
         - name: ate
           in: query
           schema: { type: string, format: date-time }
-        - name: limit
+        - name: page
           in: query
-          schema: { type: integer, default: 50 }
-        - name: offset
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
           in: query
-          schema: { type: integer, default: 0 }
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
       responses:
         "200":
-          description: Registros de auditoria
+          description: Registros paginados de auditoria
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/LogReservaItem" }
+                  pagination: { $ref: "#/components/schemas/PaginationMeta" }
 
   /analytics/resumo:
     get:
@@ -560,3 +658,12 @@ paths:
       responses:
         "200":
           description: Comprovação da imutabilidade do log pelo trigger
+
+  /postgres-xray/simular-recorrencia-rollback:
+    post:
+      summary: Planta conflito na semana 3/4 e executa fn_criar_reserva_recorrente comprovando rollback atômico (23P01)
+      tags: [Raio-X PostgreSQL]
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Comprovação do rollback integral (0 reservas persistidas)

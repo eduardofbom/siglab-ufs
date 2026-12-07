@@ -1,10 +1,11 @@
 # Contrato Formal da API REST — SIGLab-UFS
 
-**Versão:** 1.0 (Base para desenvolvimento paralelo entre Backend [Partes 2–3] e Frontend [Partes 4–5])  
+**Versão:** 1.1 (Atualizado após Alinhamento de Backend — Sprint `2026-W49`)  
 **Base URL Local:** `http://localhost:3001/api`  
 **Base URL Produção (Vercel):** `https://<projeto-api>.vercel.app/api`  
 **Formato:** `application/json; charset=utf-8`  
-**Fuso Horário de Negócio:** `America/Maceio` (UTC-3). Todas as datas trafegam em **ISO-8601 com offset ou UTC** (ex.: `2026-12-07T08:00:00-03:00`).
+**Fuso Horário de Negócio:** `America/Maceio` (UTC-3). Todas as datas trafegam em **ISO-8601 com offset ou UTC** (ex.: `2026-12-07T08:00:00-03:00`).  
+**Paginação Padrão (todos os `GET` de listagem):** `{ "data": [...], "pagination": { "page": 1, "pageSize": 20, "totalItems": 42, "totalPages": 3 } }`.
 
 ---
 
@@ -88,6 +89,11 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
     ```
   - **401 Unauthorized:** credenciais inválidas ou usuário inativo.
 
+- **`POST /api/auth/refresh`** *(Público)*
+  - **Request:** `{ "refreshToken": "v1.MR..." }`
+  - **200 OK:** retorna novos `{ "accessToken", "refreshToken", "usuario" }`.
+  - **401 Unauthorized:** refresh token inválido/expirado ou usuário inativo.
+
 - **`GET /api/auth/me`** *(Autenticado)*
   - **200 OK:** retorna o objeto `usuario` completo do usuário autenticado.
 
@@ -108,7 +114,7 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
 
 ### 2.3 Laboratórios (CRUD Completo)
 - **`GET /api/laboratorios`** *(Autenticado)*
-  - **Query params opcionais:** `?ativo=true|false&tipo=informatica|hardware`
+  - **Query params opcionais:** `?ativo=true|false&tipo=informatica|hardware&page=1&pageSize=20` *(teto `pageSize`: 200)*
   - **200 OK:**
     ```json
     {
@@ -122,7 +128,8 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
           "criado_em": "2026-12-01T10:00:00-03:00",
           "atualizado_em": "2026-12-01T10:00:00-03:00"
         }
-      ]
+      ],
+      "pagination": { "page": 1, "pageSize": 20, "totalItems": 4, "totalPages": 1 }
     }
     ```
 
@@ -156,8 +163,8 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
   - **200 OK:** objeto atualizado.
 
 ### 2.4 Usuários (CRUD Completo)
-- **`GET /api/usuarios`** *(Autenticado)*
-  - **Query params opcionais:** `?perfil=professor|tecnico|monitor&ativo=true|false&busca=texto`
+- **`GET /api/usuarios`** *(Perfis: `tecnico`, `professor`)*
+  - **Query params opcionais:** `?perfil=professor|tecnico|monitor&ativo=true|false&busca=texto&page=1&pageSize=20` *(teto `pageSize`: 200)*
   - **200 OK:**
     ```json
     {
@@ -171,7 +178,8 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
           "ativo": true,
           "criado_em": "2026-12-01T10:00:00-03:00"
         }
-      ]
+      ],
+      "pagination": { "page": 1, "pageSize": 20, "totalItems": 8, "totalPages": 1 }
     }
     ```
 
@@ -229,7 +237,10 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
     - `de` (ISO-8601 — início da janela)
     - `ate` (ISO-8601 — fim da janela)
     - `incluir_canceladas` (`true` | `false`, padrão `true`)
-  - **200 OK:** `{ "data": ReservaItem[], "total": 42 }`
+    - `grupo_recorrencia_id` (UUID)
+    - `busca` (string — finalidade, docente ou laboratório)
+    - `page` (number, padrão `1`), `pageSize` (number, padrão `20`, teto `200` ou `500` quando `de`/`ate` informados)
+  - **200 OK:** `{ "data": ReservaItem[], "pagination": { "page": 1, "pageSize": 20, "totalItems": 42, "totalPages": 3 } }`
 
 - **`GET /api/reservas/:id`** *(Autenticado)*
   - **200 OK:** `ReservaItem` + opcionalmente `historico` resumido.
@@ -250,12 +261,13 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
     }
     ```
 
-- **`POST /api/reservas`** *(Autenticado — todos os perfis)*
+- **`POST /api/reservas`** *(Autenticado — todos os perfis; `usuario_id` opcional permitido apenas para `tecnico`)*
   - **Regra no banco:** trigger define `status = 'confirmada'` para `professor`/`tecnico` e `status = 'pendente'` para `monitor`.
   - **Request:**
     ```json
     {
       "laboratorio_id": 1,
+      "usuario_id": 2,
       "inicio": "2026-12-07T14:00:00-03:00",
       "fim": "2026-12-07T16:00:00-03:00",
       "finalidade": "Monitoria de Engenharia de Dados"
@@ -266,12 +278,13 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
   - **400 Bad Request (`23514`):** fora de 07:00–22:15 ou duração fora de 45min–3h.
   - **422 Unprocessable Entity (`P0001`):** laboratório inativo ou início no passado.
 
-- **`POST /api/reservas/recorrentes`** *(Autenticado — todos os perfis)*
+- **`POST /api/reservas/recorrentes`** *(Autenticado — todos os perfis; `usuario_id` opcional permitido apenas para `tecnico`)*
   - **Regra no banco:** invoca RPC `fn_criar_reserva_recorrente(...)` em transação atômica (tudo ou nada), aceitando de **2 a 16 semanas** consecutivas.
   - **Request:**
     ```json
     {
       "laboratorio_id": 2,
+      "usuario_id": 2,
       "inicio": "2026-12-08T10:00:00-03:00",
       "fim": "2026-12-08T12:00:00-03:00",
       "finalidade": "Disciplina de Sistemas Operacionais",
@@ -317,7 +330,7 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
 
 ### 3.2 Auditoria (`log_reservas`)
 - **`GET /api/auditoria`** *(Autenticado)*
-  - **Query params opcionais:** `?reserva_id=42&laboratorio_id=1&acao=criacao|mudanca_status|reagendamento|cancelamento&de=...&ate=...&limit=50&offset=0`
+  - **Query params opcionais:** `?reserva_id=42&laboratorio_id=1&alterado_por=1&acao=criacao|mudanca_status|reagendamento|cancelamento&de=...&ate=...&page=1&pageSize=20` *(teto `pageSize`: 200)*
   - **200 OK:**
     ```json
     {
@@ -340,7 +353,7 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
           "alterado_em": "2026-12-02T19:15:00-03:00"
         }
       ],
-      "total": 105
+      "pagination": { "page": 1, "pageSize": 20, "totalItems": 105, "totalPages": 6 }
     }
     ```
 
@@ -349,10 +362,11 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
 
 ### 3.3 Analytics (Consultas diretas às Views SQL)
 - **`GET /api/analytics/resumo`** *(Autenticado)*
-  - **Query params opcionais:** `?dias=30`
+  - **Query params opcionais:** `?dias=30` *(consulta exclusivamente as 3 `VIEWs` com janela fixa de 30 dias)*
   - **200 OK:** agrega os dados das 3 views analíticas em uma resposta pronta para o Dashboard:
     ```json
     {
+      "janela_dias": 30,
       "kpis": {
         "taxa_ocupacao_media_pct": 42.5,
         "total_reservas_ativas": 48,
@@ -424,16 +438,18 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
     ```json
     {
       "bloqueadoPeloPostgres": true,
-      "sqlExecutado": "INSERT INTO reservas (laboratorio_id, usuario_id, periodo, finalidade) VALUES (...)",
+      "sqlExecutado": "INSERT INTO public.reservas (laboratorio_id, usuario_id, periodo, finalidade) VALUES (...)",
       "pgCode": "23P01",
       "constraint": "excl_conflito_horario",
       "mensagemPostgres": "conflicting key value violates exclusion constraint \"excl_conflito_horario\"",
-      "detail": "Key (laboratorio_id, periodo)=... conflicts with existing key..."
+      "detail": "Key (laboratorio_id, periodo)=... conflicts with existing key...",
+      "reservaBaseId": 42,
+      "registrosAlterados": 0
     }
     ```
 
 - **`POST /api/postgres-xray/simular-imutabilidade-log`** *(Autenticado)*
-  - **Comportamento:** tenta executar um `UPDATE` ou `DELETE` real no registro mais recente de `log_reservas` para provar o bloqueio pelo trigger **append-only**.
+  - **Comportamento:** tenta executar um `DELETE` real no registro mais recente de `log_reservas` em transação com `ROLLBACK` para provar o bloqueio pelo trigger **append-only**.
   - **200 OK (bloqueio comprovado):**
     ```json
     {
@@ -441,6 +457,24 @@ Sempre que ocorrer erro (seja validação da API ou bloqueio nativo do PostgreSQ
       "sqlExecutado": "DELETE FROM log_reservas WHERE id = 105",
       "pgCode": "P0001",
       "trigger": "trg_bloquear_alteracao_log_reservas",
-      "mensagemPostgres": "A tabela log_reservas é imutável (append-only): operações de UPDATE e DELETE são proibidas."
+      "mensagemPostgres": "A tabela log_reservas é imutável (append-only): operações de DELETE são proibidas.",
+      "registrosAlterados": 0
+    }
+    ```
+
+- **`POST /api/postgres-xray/simular-recorrencia-rollback`** *(Autenticado)*
+  - **Comportamento:** em transação isolada com `ROLLBACK`, planta um conflito na semana 3 de 4, invoca `fn_criar_reserva_recorrente` e comprova que o PostgreSQL executa rollback atômico (`23P01`) sem persistir nenhuma das semanas anteriores.
+  - **200 OK (rollback atômico comprovado):**
+    ```json
+    {
+      "bloqueadoPeloPostgres": true,
+      "sqlExecutado": "SELECT * FROM fn_criar_reserva_recorrente(..., p_semanas := 4)",
+      "pgCode": "23P01",
+      "constraint": "excl_conflito_horario",
+      "semanasSolicitadas": 4,
+      "semanaConflitante": 3,
+      "mensagemPostgres": "Conflito de horário na semana 3 de 4...",
+      "detail": "...",
+      "reservasPersistidas": 0
     }
     ```
